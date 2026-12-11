@@ -88,3 +88,44 @@ TEST(SSAUpdater, ReuseExistingPHIThroughSingularPredecessor) {
   EXPECT_TRUE(SecondPHIs.empty());
   EXPECT_EQ(std::distance(X->phis().begin(), X->phis().end()), 1);
 }
+
+// An existing PHI must still be reused when it takes its value from a
+// predecessor through a PHI whose incoming values are all the same. %join
+// needs no PHI, but an earlier transformation left one there.
+TEST(SSAUpdater, ReuseExistingPHIThroughSameValuePHI) {
+  LLVMContext C;
+  std::unique_ptr<Module> M = parseIR(C, R"(
+      define void @f(i1 %c1, i1 %c2, i32 %v, i32 %w) {
+      entry:
+        br i1 %c1, label %a, label %b
+      a:
+        br label %join
+      b:
+        br label %join
+      join:
+        %phi_j = phi i32 [ %v, %a ], [ %v, %b ]
+        br i1 %c2, label %x, label %other
+      other:
+        br label %x
+      x:
+        %phi_x = phi i32 [ %phi_j, %join ], [ %w, %other ]
+        ret void
+      }
+  )");
+  ASSERT_TRUE(M);
+  Function &F = *M->getFunction("f");
+  BasicBlock *X = getBlock(F, "x");
+  Value *V = F.getArg(2);
+  Value *W = F.getArg(3);
+
+  SmallVector<PHINode *, 4> InsertedPHIs;
+  SSAUpdater Updater(&InsertedPHIs);
+  Updater.Initialize(V->getType(), "v");
+  Updater.AddAvailableValue(getBlock(F, "a"), V);
+  Updater.AddAvailableValue(getBlock(F, "b"), V);
+  Updater.AddAvailableValue(getBlock(F, "other"), W);
+  Value *Res = Updater.GetValueAtEndOfBlock(X);
+  EXPECT_EQ(Res, &X->front());
+  EXPECT_TRUE(InsertedPHIs.empty());
+  EXPECT_EQ(std::distance(X->phis().begin(), X->phis().end()), 1);
+}

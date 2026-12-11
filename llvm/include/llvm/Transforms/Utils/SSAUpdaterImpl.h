@@ -426,6 +426,22 @@ public:
     }
   }
 
+  /// Check if Val is a PHI whose incoming values are all Expected, so that it
+  /// always has the same value as Expected.
+  bool IsPHIOfSingleVal(ValT Val, ValT Expected) {
+    PhiT *PHI = Traits::ValueIsPHI(Val, Updater);
+    if (!PHI)
+      return false;
+    typename Traits::PHI_iterator I = Traits::PHI_begin(PHI),
+                                  E = Traits::PHI_end(PHI);
+    if (I == E)
+      return false;
+    for (; I != E; ++I)
+      if (I.getIncomingValue() != Expected)
+        return false;
+    return true;
+  }
+
   /// FindExistingPHI - Look through the PHI nodes in a block to see if any of
   /// them match what is needed.
   void FindExistingPHI(BlkT *BB) {
@@ -479,9 +495,12 @@ public:
         if (PredInfo->DefBB != PredInfo)
           PredInfo = PredInfo->DefBB;
 
-        // Check if it matches the expected value.
+        // Check if it matches the expected value, either directly or through
+        // a PHI that only merges copies of it.
         if (PredInfo->AvailableVal) {
           if (IncomingVal == PredInfo->AvailableVal)
+            continue;
+          if (IsPHIOfSingleVal(IncomingVal, PredInfo->AvailableVal))
             continue;
           return false;
         }
