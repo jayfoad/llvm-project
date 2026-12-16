@@ -426,18 +426,19 @@ public:
     }
   }
 
-  /// Check if Val is a PHI whose incoming values are all Expected, so that it
-  /// always has the same value as Expected.
-  bool IsPHIOfSingleVal(ValT Val, ValT Expected) {
+  /// Check if Val is Expected, or a PHI whose incoming values all are.
+  bool IsPHIOfSingleVal(ValT Val, ValT Expected, unsigned Depth = 0) {
+    if (Val == Expected)
+      return true;
     PhiT *PHI = Traits::ValueIsPHI(Val, Updater);
-    if (!PHI)
+    if (!PHI || Depth == 4)
       return false;
     typename Traits::PHI_iterator I = Traits::PHI_begin(PHI),
                                   E = Traits::PHI_end(PHI);
     if (I == E)
       return false;
     for (; I != E; ++I)
-      if (I.getIncomingValue() != Expected)
+      if (!IsPHIOfSingleVal(I.getIncomingValue(), Expected, Depth + 1))
         return false;
     return true;
   }
@@ -498,8 +499,6 @@ public:
         // Check if it matches the expected value, either directly or through
         // a PHI that only merges copies of it.
         if (PredInfo->AvailableVal) {
-          if (IncomingVal == PredInfo->AvailableVal)
-            continue;
           if (IsPHIOfSingleVal(IncomingVal, PredInfo->AvailableVal))
             continue;
           return false;
